@@ -28,7 +28,7 @@ export default function SalesForecast({ onClose }) {
   }
   return <Modal title="ИИ-прогноз продаж" onClose={onClose}><section className="sales-forecast">
     <p className="eyebrow">ИИ · АНАЛИТИКА</p><h2>Прогноз продаж винила</h2>
-    <p className="forecast-note">Демонстрация на синтетических данных. Реальные заказы, цены и остатки магазина не изменяются. Суммы — оценка выручки, не прибыли.</p>
+    <p className="forecast-note">Демонстрация на расширенной истории вымышленных покупок V12. Суммы показывают ожидаемую выручку.</p>
     {error ? <div role="alert"><p>{error}</p><button className="button" onClick={() => setRetry(value => value + 1)}>Повторить прогноз</button></div> : !data ? <p role="status">Анализируем 36 месяцев продаж…</p> : <>
       <div className="forecast-metrics">
         <div><span>Следующий месяц · {data.nextMonth.period}</span><strong>{data.nextMonth.units.toLocaleString("ru-RU")} шт.</strong></div>

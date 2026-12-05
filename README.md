@@ -1,6 +1,6 @@
 # SPIN / Vinyl Store — КР №1–3
 
-Дополнение: [нейросеть рекомендаций на Python — запуск и устройство](docs/kr3/RECOMMENDATIONS.md).
+[Нейросети SPIN — данные, рекомендации и запуск](README_NEURAL_NETWORK.md) · [Как работает прогноз продаж](README_SALES_FORECAST.md)
 
 КР №3: Spring Boot backend, PostgreSQL/Flyway, React-фронтенд версии 2.1 по макету Figma, роли/JWT, вход и регистрация по коду на Gmail.
 

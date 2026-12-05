@@ -1,95 +1,137 @@
 import copy
 import json
-from pathlib import Path
+import os
 import sys
 import threading
 import unittest
 from datetime import datetime, timezone
-from urllib.request import Request, urlopen
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 from uuid import UUID
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from neural import NeuralNetwork
-from model import Recommender, features, generate_history, promotion_title, MOSCOW, TRAINING_SIZE
+from recommendations import Recommender, promotion_title, recommendation_examples
 from server import RecommendationServer, validate_request
+from synthetic_data import MOSCOW, seed_orders
+
+
+def setUpModule():
+    directory = unittest.enterModuleContext(TemporaryDirectory())
+    unittest.enterModuleContext(patch.dict(os.environ, {"RECOMMENDER_MODEL_DIR": directory}))
 
 
 def catalog():
-    return [{"id": str(UUID(int=i + 1)), "genre": ["Rock", "Jazz", "Pop", "Electronic"][i % 4],
-             "price": 1500 + i * 200, "stock": 10, "discountPercent": 20 if i % 3 == 0 else 0} for i in range(24)]
+    return [
+        {"id": str(UUID(int=1000 + index)), "genre": ["Rock", "Jazz", "Pop", "Electronic"][index % 4],
+         "price": 2000 + index * 200, "stock": 10, "discountPercent": 20 if index % 3 == 0 else 0}
+        for index in range(24)
+    ]
 
 
-class NeuralTests(unittest.TestCase):
-    def test_learns_and_beats_baseline_on_unseen_examples(self):
-        x, quantities, _ = generate_history(catalog())
-        network = NeuralNetwork()
-        initial = network.loss(x[TRAINING_SIZE:], quantities[TRAINING_SIZE:])
-        network.train(x[:TRAINING_SIZE], quantities[:TRAINING_SIZE])
-        loss = network.loss(x[TRAINING_SIZE:], quantities[TRAINING_SIZE:])
-        training, validation = quantities[:TRAINING_SIZE], quantities[TRAINING_SIZE:]
-        constant = np.average(training > 0, weights=np.maximum(1, training))
-        baseline = np.average(-np.where(validation > 0, np.log(constant), np.log1p(-constant)), weights=np.maximum(1, validation))
-        self.assertLess(loss, initial)
-        self.assertLess(loss, baseline - 0.05)
-        now = datetime(2026, 11, 23, 19, tzinfo=MOSCOW)
-        match, other = network.predict(np.array([features(catalog()[0], {genre}, now) for genre in ["rock", "jazz"]]))
-        self.assertGreater(match, other + 0.25)
-        print(f"\nHeld-out loss: initial={initial:.4f}; constant={baseline:.4f}; neural={loss:.4f}")
+class RecommendationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.recommender = Recommender()
 
-    def test_reproducible_history_has_quantities_and_negative_examples(self):
-        first = generate_history(catalog())
-        second = generate_history(catalog())
-        np.testing.assert_array_equal(first[0], second[0])
-        self.assertEqual(first[2], second[2])
-        self.assertEqual(len(first[2]), 4500)
-        self.assertTrue(np.any(first[1] == 0))
-        self.assertTrue(np.any(first[1] > 1))
+    def test_learns_on_profiles_held_out_of_training(self):
+        train, validation = recommendation_examples()
+        train_profiles = {row.profile_id for row in train}
+        validation_profiles = {row.profile_id for row in validation}
+        self.assertTrue(train_profiles.isdisjoint(validation_profiles))
+        self.assertEqual(train_profiles | validation_profiles, {row.profile_id for row in seed_orders()})
+        self.assertEqual((len(train), len(validation)), (12315, 3525))
+        self.assertEqual(sum(row.quantity > 0 for row in train + validation), 5280)
+        self.assertTrue(any(row.quantity == 0 for row in train))
+        self.assertTrue(any(row.quantity > 1 for row in train))
+        self.assertTrue(any(len(row.tastes) > 1 for row in train))
 
-    def test_cold_start_tastes_stock_cache_and_no_catalog_mutation(self):
+        training_quantities = np.array([row.quantity for row in train])
+        validation_quantities = np.array([row.quantity for row in validation])
+        baseline_probability = np.average(training_quantities > 0, weights=np.maximum(1, training_quantities))
+        baseline_losses = np.where(validation_quantities > 0,
+                                   -np.log(baseline_probability), -np.log1p(-baseline_probability))
+        baseline_loss = np.average(baseline_losses, weights=np.maximum(1, validation_quantities))
+        stats = self.recommender.recommend(catalog())["training"]
+        self.assertEqual(stats["trainingExamples"], len(train))
+        self.assertEqual(stats["validationExamples"], len(validation))
+        self.assertEqual(stats["seedPurchases"], len(seed_orders()))
+        self.assertLess(stats["validationLoss"], baseline_loss - 0.08)
+
+    def test_new_records_tastes_stock_and_cache(self):
         records = catalog()
         original = copy.deepcopy(records)
-        model = Recommender()
         now = datetime(2026, 11, 23, 19, tzinfo=MOSCOW)
-        rock = model.recommend(records, ["Rock"], now=now)
-        jazz = model.recommend(records, ["Jazz"], now=now)
+        rock = self.recommender.recommend(records, ["Rock"], now=now)
+        jazz = self.recommender.recommend(records, ["Jazz"], now=now)
         by_id = {record["id"]: record for record in records}
         self.assertEqual(by_id[rock["items"][0]["recordId"]]["genre"], "Rock")
         self.assertEqual(by_id[jazz["items"][0]["recordId"]]["genre"], "Jazz")
         self.assertEqual(records, original)
-        self.assertEqual(len(model.recommend(records, now=now)["items"]), 3)
+        self.assertEqual(len(self.recommender.recommend(records, now=now)["items"]), 3)
         self.assertTrue(all(by_id[p["recordId"]]["discountPercent"] > 0 for p in rock["promotion"]["items"]))
-        cached = model._cached
+
+        cached = self.recommender._trained
         records[0]["stock"] = 0
-        result = model.recommend(records, ["Rock"], limit=12, now=now)
-        self.assertIs(model._cached, cached)
-        self.assertNotIn(records[0]["id"], [p["recordId"] for p in result["items"]])
-        records[0]["discountPercent"] = 10
-        model.recommend(records, now=now)
-        self.assertIsNot(model._cached, cached)
-        self.assertEqual(model.recommend([])["items"], [])
+        records[1]["discountPercent"] = 10
+        records[1]["price"] = 6500
+        updated = self.recommender.recommend(records, ["Rock"], limit=12, now=now)
+        self.assertIs(self.recommender._trained, cached)
+        self.assertNotIn(records[0]["id"], [pick["recordId"] for pick in updated["items"]])
+        self.assertEqual(self.recommender.recommend([])["items"], [])
         for record in records:
             record["stock"] = 0
-        self.assertEqual(model.recommend(records)["items"], [])
+        self.assertEqual(self.recommender.recommend(records)["items"], [])
 
-    def test_date_hour_month_and_moscow_timezone(self):
-        record = catalog()[0]
-        dates = [datetime(2028, 2, 29, 1, tzinfo=MOSCOW), datetime(2028, 2, 29, 19, tzinfo=MOSCOW),
-                 datetime(2028, 3, 1, 1, tzinfo=MOSCOW)]
-        encoded = [features(record, set(), date) for date in dates]
-        self.assertTrue(np.isfinite(encoded).all())
-        self.assertNotEqual(encoded[0], encoded[1])
-        self.assertNotEqual(encoded[0], encoded[2])
-        model = Recommender()
-        first = model.recommend(catalog(), now=dates[0])
-        second = model.recommend(catalog(), now=dates[1])
+    def test_moscow_time_changes_scores(self):
+        day = datetime(2028, 2, 29, 1, tzinfo=MOSCOW)
+        first = self.recommender.recommend(catalog(), now=day)
+        second = self.recommender.recommend(catalog(), now=day.replace(hour=19))
+        following_month = self.recommender.recommend(catalog(), now=day.replace(month=3, day=1))
         self.assertNotEqual(first["items"], second["items"])
-        result = model.recommend(catalog(), now=datetime(2026, 11, 25, 21, 30, tzinfo=timezone.utc))
+        self.assertNotEqual(first["items"], following_month["items"])
+        result = self.recommender.recommend(catalog(), now=datetime(2026, 11, 25, 21, 30, tzinfo=timezone.utc))
         self.assertTrue(result["generatedAt"].startswith("2026-11-26T00:30"))
         self.assertEqual(result["promotion"]["title"], "Находки конца месяца")
         self.assertEqual(promotion_title(datetime(2026, 12, 25)), "Пластинки к Новому году")
+
+    def test_saved_weights_are_used_by_a_new_recommender(self):
+        now = datetime(2026, 11, 23, 19, tzinfo=MOSCOW)
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {"RECOMMENDER_MODEL_DIR": directory}):
+            path = Path(directory) / "recommendations.json"
+            first = Recommender().recommend(catalog(), ["Rock"], now=now)
+            original = path.read_bytes()
+            with patch("recommendations.train_recommendations", side_effect=AssertionError("Unexpected training")):
+                self.assertEqual(Recommender().recommend(catalog(), ["Rock"], now=now), first)
+                self.assertEqual(path.read_bytes(), original)
+
+            damaged = json.loads(original)
+            damaged["model"]["weights"]["input_weights"] = [[0]]
+            path.write_text(json.dumps(damaged), encoding="utf-8")
+            self.assertEqual(Recommender().recommend(catalog(), ["Rock"], now=now), first)
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_trace_lists_only_returned_albums_once_with_their_scores_and_reasons(self):
+        rock, jazz, pop, electronic = catalog()[:4]
+        rock.update(name="Rock album", artist="Rock artist")
+        jazz.update(name="Sold out", stock=0)
+        pop.update(name="Unselected")
+        electronic.update(name="Discounted album")
+        now = datetime(2026, 11, 23, 19, tzinfo=MOSCOW)
+        with patch.dict(os.environ, {"RECOMMENDER_TRACE": "1"}), self.assertLogs("spin.models", "INFO") as logs:
+            result = self.recommender.recommend([rock, jazz, pop, electronic], ["Rock"], limit=1, now=now)
+        self.assertEqual(result["items"][0]["recordId"], rock["id"])
+        rock_score = result["items"][0]["score"]
+        deal_scores = {pick["recordId"]: pick["score"] for pick in result["promotion"]["items"]}
+        self.assertEqual(logs.output[0].splitlines(), [
+            "INFO:spin.models:[ИИ: рекомендации]",
+            f"Rock artist — Rock album | score={rock_score:.6f} | Совпадает с выбранным жанром. Действующая скидка.",
+            f"Discounted album | score={deal_scores[electronic['id']]:.6f} | Попробуйте новое звучание. Действующая скидка.",
+        ])
 
 
 class HttpTests(unittest.TestCase):
@@ -106,15 +148,22 @@ class HttpTests(unittest.TestCase):
         cls.server.server_close()
         cls.thread.join()
 
-    def test_health_and_real_http_prediction(self):
+    def test_both_http_models_use_the_same_v12_source(self):
         with urlopen(self.url + "/health") as response:
             self.assertEqual(json.load(response)["status"], "ok")
-        request = Request(self.url + "/recommend", json.dumps({"records": catalog(), "genres": ["Rock"], "limit": 2}).encode(),
-                          {"Content-Type": "application/json"})
+        request = Request(self.url + "/recommend", json.dumps({
+            "records": catalog(), "genres": ["Rock"], "limit": 2,
+            "history": [{"recordId": catalog()[0]["id"], "quantity": 10000}],
+        }).encode(), {"Content-Type": "application/json"})
         with urlopen(request) as response:
-            payload = json.load(response)
-        self.assertEqual(len(payload["items"]), 2)
-        self.assertEqual(payload["training"]["trainingExamples"], 3600)
+            recommendations = json.load(response)
+        with urlopen(self.url + "/forecast") as response:
+            forecast = json.load(response)
+        self.assertEqual(len(recommendations["items"]), 2)
+        self.assertEqual(recommendations["dataSource"], "SYNTHETIC")
+        self.assertEqual(recommendations["training"]["realEvents"], 0)
+        self.assertEqual(recommendations["training"]["dataset"], forecast["dataset"])
+        self.assertEqual(recommendations["training"]["seedPurchases"], forecast["seedPurchases"])
 
     def test_bad_payload_is_rejected(self):
         for payload in [{}, {"records": [], "limit": 13}, {"records": catalog(), "genres": ["x"] * 9}]:

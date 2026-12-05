@@ -10,6 +10,7 @@ frontend/dist
 exports
 docs
 **/__pycache__
+recommender/models
 backend/src/main/resources/static/frontend-assets
 backend/src/main/resources/static/design
 backend/src/main/resources/static/fonts

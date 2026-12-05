@@ -1,1 +1,2 @@
 numpy==2.4.3
+psycopg[binary]==3.3.9

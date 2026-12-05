@@ -31,6 +31,14 @@ services:
       context: .
       dockerfile: recommender/Dockerfile
     restart: unless-stopped
+    environment:
+      RECOMMENDER_DB_HOST: db
+      RECOMMENDER_TRACE: ${RECOMMENDER_TRACE:-1}
+      RECOMMENDER_DB_NAME: ${POSTGRES_DB:-vinyl_store}
+      RECOMMENDER_DB_USER: ${POSTGRES_USER:-vinyl_app}
+      RECOMMENDER_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./recommender/models:/home/app/models
   backend:
     build:
       context: .
