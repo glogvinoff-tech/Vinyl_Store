@@ -136,7 +136,7 @@ public class StoreOrderService {
     }
 
     /**
-     * Безвозвратно удаляет запись только при включённом feature flag и явном подтверждении.
+     * Безвозвратно удаляет архивную запись при включённом feature flag и явном подтверждении.
      */
     @Transactional
     public void permanentDelete(UUID id, String confirmation) {
@@ -147,6 +147,9 @@ public class StoreOrderService {
             throw new BadRequestException("Для удаления требуется заголовок X-Confirm-Delete: PERMANENTLY_DELETE");
         }
         StoreOrder order = require(id);
+        if (!order.isArchived()) {
+            throw new ConflictException("Окончательно удалить можно только архивный заказ");
+        }
         String name = displayName(order);
         orders.delete(order);
         audit.record("ORDER_PERMANENTLY_DELETED", "ORDER", id,

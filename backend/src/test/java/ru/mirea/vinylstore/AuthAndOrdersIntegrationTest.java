@@ -18,7 +18,8 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest @AutoConfigureMockMvc @ActiveProfiles("test")
+@SpringBootTest(properties = "app.permanent-delete-enabled=true")
+@AutoConfigureMockMvc @ActiveProfiles("test")
 class AuthAndOrdersIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
@@ -126,6 +127,40 @@ class AuthAndOrdersIntegrationTest {
         postJson("/api/auth/logout",Map.of("refreshToken",next.get("refreshToken").asText()),204);
         postJson("/api/auth/refresh",Map.of("refreshToken",next.get("refreshToken").asText()),401);
     }
+
+    @Test void onlyAdminCanPermanentlyDeleteAnArchivedOrder() throws Exception {
+        String admin = login(Role.ADMIN);
+        String manager = login(Role.MANAGER);
+        var record = new VinylRecord(UUID.randomUUID(), "DELETE-" + UUID.randomUUID(), "Album", 2024);
+        record.setArtist("Artist");
+        records.saveAndFlush(record);
+        var order = postJson("/api/orders", Map.of(
+                "externalId", "DELETE-" + UUID.randomUUID(), "albumTitle", "Album",
+                "artist", "Artist", "customerName", "Покупатель", "recordId", record.getId(),
+                "status", "NEW", "totalPrice", 4990, "quantity", 1), 201, admin);
+        String path = "/api/orders/" + order.get("id").asText();
+        String permanentPath = path + "/permanent";
+
+        mvc.perform(delete(permanentPath).header("Authorization", "Bearer " + admin)
+                .header("X-Confirm-Delete", "PERMANENTLY_DELETE"))
+                .andExpect(status().isConflict());
+        mvc.perform(get(path).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.archived").value(false));
+
+        mvc.perform(delete(path).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.archived").value(true));
+        mvc.perform(delete(permanentPath).header("Authorization", "Bearer " + manager)
+                .header("X-Confirm-Delete", "PERMANENTLY_DELETE"))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete(permanentPath).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isBadRequest());
+        mvc.perform(delete(permanentPath).header("Authorization", "Bearer " + admin)
+                .header("X-Confirm-Delete", "PERMANENTLY_DELETE"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(path).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isNotFound());
+    }
+
     @Test void pickupCheckoutRollsBackAllStockWhenOneLineUnavailable() throws Exception {
         String token = login(Role.VIEWER);
         var ids = new ArrayList<>(List.of(UUID.randomUUID(), UUID.randomUUID()));

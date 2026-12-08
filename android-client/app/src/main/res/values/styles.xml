@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Vinyl Store</string>
+    <style name="Theme.VinylStore" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#342C22</item>
+        <item name="colorAccent">#835021</item>
+        <item name="android:windowBackground">#FAF5EB</item>
+        <item name="android:statusBarColor">#FAF5EB</item>
+        <item name="android:navigationBarColor">#FAF5EB</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+</resources>

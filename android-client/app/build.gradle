@@ -1,0 +1,65 @@
+plugins {
+    id 'com.android.application'
+}
+
+def apiAddress = { String property, String fallback, boolean release ->
+    def address = URI.create(providers.gradleProperty(property).orElse(fallback).get())
+    if ((!release && address.scheme != 'http' && address.scheme != 'https')
+            || (release && address.scheme != 'https')
+            || !address.host || !address.path.endsWith('/') || address.userInfo
+            || address.query != null || address.fragment != null) {
+        throw new GradleException("Invalid API base URL in ${property}")
+    }
+    '"' + address.toASCIIString() + '"'
+}
+
+android {
+    namespace 'ru.mirea.vinylstore.android'
+    compileSdkVersion "android-37.0"
+
+    defaultConfig {
+        applicationId 'ru.mirea.vinylstore.android'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            buildConfigField 'String', 'API_BASE_URL',
+                apiAddress('VINYL_DEBUG_API_URL', 'http://10.0.2.2:8080/api/', false)
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            buildConfigField 'String', 'API_BASE_URL',
+                apiAddress('VINYL_API_URL', 'https://example.invalid/api/', true)
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        coreLibraryDesugaringEnabled true
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.recyclerview:recyclerview:1.4.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation 'com.squareup.retrofit2:retrofit:2.11.0'
+    implementation 'com.squareup.retrofit2:converter-gson:2.11.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.google.code.gson:gson:2.11.0'
+    testImplementation 'junit:junit:4.13.2'
+}
