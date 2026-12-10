@@ -443,13 +443,31 @@ async function bulkAction() {
 }
 
 async function exportCsv() {
+    const button = $('export-csv');
+    if (button.disabled) return;
+    button.disabled = true;
+    const filename = `orders-${new Date().toISOString().slice(0,10)}.csv`;
+    const android = window.SpinAndroid;
     try {
         const response = await api(`/orders/export?q=${encodeURIComponent(state.orders.query)}`);
         const blob = await response.blob();
+        if (android) {
+            const send = (action, data) => android.postMessage(JSON.stringify({ action, ...data }));
+            send('csvStart', { name: filename });
+            for (let start = 0; start < blob.size; start += 32768) {
+                const bytes = new Uint8Array(await blob.slice(start, start + 32768).arrayBuffer());
+                send('csvChunk', { data: btoa(String.fromCharCode(...bytes)) });
+            }
+            send('csvSave');
+            return;
+        }
         const url = URL.createObjectURL(blob);
-        const link = document.createElement('a'); link.href = url; link.download = `orders-${new Date().toISOString().slice(0,10)}.csv`; link.click();
+        const link = document.createElement('a'); link.href = url; link.download = filename; link.click();
         URL.revokeObjectURL(url);
-    } catch (error) { toast(error.message, true); }
+    } catch (error) {
+        android?.postMessage(JSON.stringify({ action: 'csvCancel' }));
+        toast(error.message, true);
+    } finally { button.disabled = false; }
 }
 
 function recordForm(record = null) {
@@ -664,6 +682,10 @@ function bindEvents() {
     });
     $('navigation').addEventListener('click',event=>{const button=event.target.closest('[data-tab]');if(button&&!button.hidden)switchTab(button.dataset.tab);});
     $('logout').addEventListener('click',logout); $('change-password').addEventListener('click',()=>openPasswordDialog(false));
+    if (window.SpinAndroid) {
+        $('native-admin').hidden = false;
+        $('native-admin').addEventListener('click', () => window.SpinAndroid.postMessage(JSON.stringify({ action: 'openNativeAdmin' })));
+    }
     $('search-orders').addEventListener('click',()=>{state.orders.query=$('order-search').value.trim();state.orders.page=0;loadStoreOrders(0);});
     $('order-search').addEventListener('keydown',event=>{if(event.key==='Enter')$('search-orders').click();});
     $('orders-sort').addEventListener('change',()=>loadStoreOrders(0));

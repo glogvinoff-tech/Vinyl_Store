@@ -1,12 +1,68 @@
+import org.gradle.process.ExecOperations
+
+import javax.inject.Inject
+
 plugins {
     id 'com.android.application'
+}
+
+abstract class BuildStoreAssets extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getFrontendSource()
+
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getFrontendPublic()
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getBuildFiles()
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getAdminFiles()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @Inject
+    abstract ExecOperations getExecOperations()
+
+    @TaskAction
+    void buildAssets() {
+        def frontend = frontendSource.get().asFile.parentFile
+        def site = outputDirectory.dir('store').get().asFile
+        def windows = System.getProperty('os.name').startsWith('Windows')
+        def npm = windows ? ['cmd', '/d', '/c', 'npm.cmd'] : ['npm']
+        [['ci', '--no-audit', '--no-fund'], ['run', 'build', '--', '--outDir', site.absolutePath, '--emptyOutDir']].each { args ->
+            execOperations.exec {
+                workingDir frontend
+                commandLine npm + args
+            }
+        }
+        adminFiles.each { file ->
+            java.nio.file.Files.copy(file.toPath(), new File(site, file.name).toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+
+def frontend = rootProject.layout.projectDirectory.dir('../frontend')
+def staticResources = rootProject.layout.projectDirectory.dir('../backend/src/main/resources/static')
+def buildStoreAssets = tasks.register('buildStoreAssets', BuildStoreAssets) {
+    frontendSource.set(frontend.dir('src'))
+    frontendPublic.set(frontend.dir('public'))
+    buildFiles.from(['package.json', 'package-lock.json', 'index.html', 'vite.config.js'].collect { frontend.file(it) })
+    adminFiles.from(['admin.html', 'admin.css', 'admin.js', 'favicon.svg'].collect { staticResources.file(it) })
+    outputDirectory.set(layout.buildDirectory.dir('generated/storeAssets'))
 }
 
 def apiAddress = { String property, String fallback, boolean release ->
     def address = URI.create(providers.gradleProperty(property).orElse(fallback).get())
     if ((!release && address.scheme != 'http' && address.scheme != 'https')
             || (release && address.scheme != 'https')
-            || !address.host || !address.path.endsWith('/') || address.userInfo
+            || !address.host || address.rawPath != '/api/' || address.userInfo
             || address.query != null || address.fragment != null) {
         throw new GradleException("Invalid API base URL in ${property}")
     }
@@ -49,6 +105,16 @@ android {
     buildFeatures {
         buildConfig true
     }
+
+    androidResources {
+        noCompress += ['mp3']
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets.addGeneratedSourceDirectory(buildStoreAssets, { task -> task.outputDirectory })
+    }
 }
 
 dependencies {
@@ -57,6 +123,7 @@ dependencies {
     implementation 'androidx.activity:activity:1.10.1'
     implementation 'androidx.recyclerview:recyclerview:1.4.0'
     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation 'androidx.webkit:webkit:1.14.0'
     implementation 'com.squareup.retrofit2:retrofit:2.11.0'
     implementation 'com.squareup.retrofit2:converter-gson:2.11.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'

@@ -34,6 +34,10 @@ export default function AlbumPage() {
                 className="plain-button"
                 aria-label="Поделиться альбомом"
                 onClick={async () => {
+                  if (window.SpinAndroid) {
+                    window.SpinAndroid.postMessage(JSON.stringify({ action: "shareAlbum" }));
+                    return;
+                  }
                   try {
                     await navigator.clipboard.writeText(window.location.href);
                     store.notify("Ссылка скопирована");
