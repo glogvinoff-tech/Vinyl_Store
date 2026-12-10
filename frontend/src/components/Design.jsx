@@ -96,10 +96,14 @@ export function Header() {
             src={icons.imgGroup}
           />
         </Link>
-        {store.user && (
+        {store.user ? (
           <Link className="header-circle" to="/account" aria-label="Мой аккаунт">
             <DesignIcon src={icons.imgBiPersonHeart} />
           </Link>
+        ) : (
+          <button type="button" className="header-circle" onClick={() => store.setAuthOpen(true)} aria-label="Войти">
+            <DesignIcon src={icons.imgBiPersonHeart} />
+          </button>
         )}
         <Link
           className="header-circle cart-link"

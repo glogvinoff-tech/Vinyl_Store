@@ -30,7 +30,7 @@ export function StoreProvider({ children }) {
   async function refresh() {
     const [nextUser] = await Promise.all([restoreSession().then(next => {
       setUser(next);
-      setAuthOpen(!next || Boolean(next.passwordChangeRequired));
+      if (next?.passwordChangeRequired) setAuthOpen(true);
       return next;
     }), refreshCatalog()]);
     setError("");
@@ -76,7 +76,7 @@ export function StoreProvider({ children }) {
     return next;
   }
   async function logout() {
-    await api("auth/logout", {}); setSession(null); setUser(null); setAuthOpen(true);
+    await api("auth/logout", {}); setSession(null); setUser(null); setAuthOpen(false);
   }
   return <Context.Provider value={{ user, records, favorites, loading, error, reload, refresh, refreshCatalog, cart, setCart,
     authOpen, setAuthOpen, requireUser, add, changeQuantity, favorite, logout, signIn, notice, notify }}>{children}</Context.Provider>;

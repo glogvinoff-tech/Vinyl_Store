@@ -16,9 +16,7 @@ function backendProxy() {
 export default defineConfig({
   plugins: [react()],
   build: {
-    outDir: "../backend/src/main/resources/static",
     assetsDir: "frontend-assets",
-    emptyOutDir: false,
   },
   server: {
     host: "127.0.0.1",

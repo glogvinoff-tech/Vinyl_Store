@@ -2,16 +2,27 @@
 
 [Нейросети SPIN — данные, рекомендации и запуск](README_NEURAL_NETWORK.md) · [Как работает прогноз продаж](README_SALES_FORECAST.md)
 
-КР №3: Spring Boot backend, PostgreSQL/Flyway, React-фронтенд версии 2.1 по макету Figma, роли/JWT, вход и регистрация по коду на Gmail.
+## Веб-магазин SPIN из КР №3
+
+Откройте Docker Desktop и выполните из корня проекта.
 
 ```bash
-python3 scripts/init-env.py
-docker compose --env-file .env -f compose.kr3.yml up -d --build --wait
+bash scripts/start-kr3.sh
 ```
 
-Магазин: http://localhost:8080/ · Управление: http://localhost:8080/admin.html · Локальные письма: http://localhost:8025/
+В Windows запустите `.\scripts\start-kr3.ps1` в PowerShell.
 
-[Инструкция КР №3](docs/kr3/README.md) · [План](docs/kr3/PLAN.md) · [Матрица требований](docs/kr3/REQUIREMENTS.md) · [Сценарий защиты](docs/kr3/DEFENSE.md) · [Проверки](docs/kr3/VERIFICATION.md)
+Магазин открывается на [localhost:8080](http://localhost:8080/).
+[Управление заказами](http://localhost:8080/admin.html) и [локальная почта](http://localhost:8025/) открываются отдельно.
+
+Docker собирает React-интерфейс и включает его в Spring Boot JAR. При локальной
+сборке JAR сначала соберите интерфейс с Node.js 22.12 или новее.
+
+```bash
+npm ci --prefix frontend
+npm run build --prefix frontend
+mvn -f backend/pom.xml clean package
+```
 
 ## КР № 4 — Android-клиент
 

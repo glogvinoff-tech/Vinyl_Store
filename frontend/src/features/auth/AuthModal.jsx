@@ -5,7 +5,7 @@ import Modal from "../../components/Modal";
 
 export default function AuthModal() {
   const store = useStore();
-  const mandatory = !store.user || Boolean(store.user.passwordChangeRequired);
+  const mandatory = Boolean(store.user?.passwordChangeRequired);
   const [mode, setMode] = useState(store.user?.passwordChangeRequired ? "initial" : "login");
   const [method, setMethod] = useState("code");
   const [challenge, setChallenge] = useState(null);

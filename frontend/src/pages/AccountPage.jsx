@@ -13,7 +13,7 @@ export default function AccountPage() {
       await store.logout(); setChanging(false); store.setAuthOpen(true); store.notify("Пароль изменён. Войдите заново.");
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
-  if (!store.user) return <section className="page"><h2>Личный кабинет</h2><p>Войдите через стартовое окно, чтобы открыть личный кабинет.</p></section>;
+  if (!store.user) return <section className="page"><h2>Личный кабинет</h2><button className="button" onClick={() => store.setAuthOpen(true)}>Войти</button></section>;
   return <section className="page narrow">
     <p className="eyebrow">{store.user.role === "admin" ? "АДМИНИСТРАТОР" : store.user.role === "manager" ? "МЕНЕДЖЕР" : "ЛИЧНЫЙ КАБИНЕТ"}</p>
     <h2>Привет, {store.user.name}</h2><p>{store.user.email}</p>
